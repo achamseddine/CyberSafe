@@ -1,0 +1,6 @@
+# Authoritative project inputs checked in verbatim (see docs/specification/README.md)
+# — never reformat these, they must stay byte-identical to the supplied source.
+docs/specification/CODEX_README.md
+docs/specification/CyberSafe_Lebanon_SRS_Technical_Design.md
+docs/specification/MASTER_AI_BUILD_PROMPT.md
+docs/specification/PACKAGE_MANIFEST.md

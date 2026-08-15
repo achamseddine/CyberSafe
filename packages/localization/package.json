@@ -1,0 +1,20 @@
+{
+  "name": "@cybersafe/localization",
+  "version": "0.0.0",
+  "private": true,
+  "description": "i18n resources and RTL-aware locale metadata for CyberSafe Lebanon (en/ar MVP, fr-ready)",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@cybersafe/contracts": "*"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.4",
+    "vitest": "^2.0.5"
+  }
+}

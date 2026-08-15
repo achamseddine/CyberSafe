@@ -1,0 +1,22 @@
+{
+  "app.name": "سايبر سيف لبنان",
+  "onboarding.welcome.title": "تحقّق. افهم. تصرّف. تعلّم.",
+  "onboarding.welcome.body": "مكان آمن للتحقق من الرسائل والروابط والصور المشبوهة والحصول على خطوات واضحة.",
+  "onboarding.language.title": "اختر لغتك",
+  "onboarding.ageBand.title": "ما هي فئتك العمرية؟",
+  "onboarding.ageBand.helper": "هذا يغيّر فقط المحتوى المعروض لك.",
+  "onboarding.privacy.title": "خصوصيتك",
+  "onboarding.privacy.body": "يمكنك استخدام فحوصات الأمان الأساسية دون إنشاء حساب.",
+  "home.checkSomething.title": "تحقّق من شيء",
+  "home.cyberBuddy.title": "اسأل سايبر بَدي",
+  "home.somethingHappened.title": "حدث أمر ما",
+  "home.learn.title": "تعلّم",
+  "risk.lowConcern.label": "قلق منخفض",
+  "risk.caution.label": "احذر",
+  "risk.highRisk.label": "خطر مرتفع",
+  "risk.insufficientInformation.label": "معلومات غير كافية",
+  "common.offline.title": "أنت غير متصل بالإنترنت",
+  "common.offline.body": "الفحوصات المباشرة وسايبر بَدي تحتاج إلى اتصال. لا تزال إرشادات الطوارئ أدناه متاحة.",
+  "common.error.title": "حدث خطأ ما",
+  "common.retry": "أعد المحاولة"
+}

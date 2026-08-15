@@ -1,0 +1,22 @@
+{
+  "app.name": "CyberSafe Lebanon",
+  "onboarding.welcome.title": "Check. Understand. Act. Learn.",
+  "onboarding.welcome.body": "A safe place to check suspicious messages, links and images, and get clear next steps.",
+  "onboarding.language.title": "Choose your language",
+  "onboarding.ageBand.title": "Which age group are you in?",
+  "onboarding.ageBand.helper": "This only changes what content is shown to you.",
+  "onboarding.privacy.title": "Your privacy",
+  "onboarding.privacy.body": "You can use core safety checks without creating an account.",
+  "home.checkSomething.title": "Check Something",
+  "home.cyberBuddy.title": "Ask CyberBuddy",
+  "home.somethingHappened.title": "Something Happened",
+  "home.learn.title": "Learn",
+  "risk.lowConcern.label": "Low concern",
+  "risk.caution.label": "Caution",
+  "risk.highRisk.label": "High risk",
+  "risk.insufficientInformation.label": "Not enough information",
+  "common.offline.title": "You're offline",
+  "common.offline.body": "Live checks and CyberBuddy need a connection. Emergency guidance below is still available.",
+  "common.error.title": "Something went wrong",
+  "common.retry": "Try again"
+}

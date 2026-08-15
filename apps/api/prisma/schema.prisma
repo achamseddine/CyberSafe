@@ -1,0 +1,600 @@
+// CyberSafe Lebanon - Prisma schema
+// Generated from the supplied DATABASE_SCHEMA.sql baseline (master prompt #26).
+// Do not enable `db push`/auto-sync in any environment beyond a throwaway
+// local sandbox — all schema changes ship through `prisma migrate`.
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [pgcrypto, vector]
+}
+
+// ---------------------------------------------------------------------------
+// Identity / sessions
+// ---------------------------------------------------------------------------
+
+model User {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  status           String    @default("ACTIVE") @db.VarChar(20)
+  displayName      String?   @map("display_name") @db.VarChar(80)
+  ageBand          String?   @map("age_band") @db.VarChar(20)
+  preferredLocale  String    @default("en") @map("preferred_locale") @db.VarChar(10)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  deletedAt        DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  identities              UserIdentity[]
+  devices                 Device[]
+  analyses                Analysis[]
+  analysisFeedback        AnalysisFeedback[]
+  conversations           Conversation[]
+  notificationPreferences NotificationPreferences?
+  quizAttempts            QuizAttempt[]
+  challengeProgress       UserChallengeProgress[]
+  lessonProgress          UserLessonProgress[]
+  convertedFromSessions   AnonymousSession[]        @relation("ConvertedUser")
+
+  @@map("users")
+}
+
+model UserIdentity {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  provider         String   @db.VarChar(40)
+  providerSubject  String   @map("provider_subject") @db.VarChar(255)
+  email            String?  @db.VarChar(320)
+  emailVerified    Boolean  @default(false) @map("email_verified")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerSubject])
+  @@map("user_identities")
+}
+
+model AnonymousSession {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  publicId          String    @default(dbgenerated("gen_random_uuid()")) @unique @map("public_id") @db.Uuid
+  locale            String    @default("en") @db.VarChar(10)
+  ageBand           String?   @map("age_band") @db.VarChar(20)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastSeenAt        DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz(6)
+  convertedUserId   String?   @map("converted_user_id") @db.Uuid
+
+  convertedUser User? @relation("ConvertedUser", fields: [convertedUserId], references: [id])
+  devices        Device[]
+  analyses       Analysis[]
+  analysisFeedback AnalysisFeedback[]
+  conversations  Conversation[]
+  quizAttempts   QuizAttempt[]
+
+  @@map("anonymous_sessions")
+}
+
+model Device {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId              String?   @map("user_id") @db.Uuid
+  anonymousSessionId  String?   @map("anonymous_session_id") @db.Uuid
+  platform            String    @db.VarChar(20)
+  pushProvider        String?   @map("push_provider") @db.VarChar(20)
+  pushTokenCiphertext String?   @map("push_token_ciphertext")
+  appVersion          String?   @map("app_version") @db.VarChar(40)
+  lastSeenAt          DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  revokedAt           DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  user                User?             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  anonymousSession    AnonymousSession? @relation(fields: [anonymousSessionId], references: [id], onDelete: Cascade)
+  notificationDeliveries NotificationDelivery[]
+
+  @@map("devices")
+}
+
+// ---------------------------------------------------------------------------
+// Analysis (Check Something)
+// ---------------------------------------------------------------------------
+
+model Analysis {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId              String?   @map("user_id") @db.Uuid
+  anonymousSessionId  String?   @map("anonymous_session_id") @db.Uuid
+  inputType           String    @map("input_type") @db.VarChar
+  status              String    @default("RECEIVED") @db.VarChar
+  riskLevel           String?   @map("risk_level") @db.VarChar
+  confidenceBand      String?   @map("confidence_band") @db.VarChar(20)
+  summary             String?
+  language            String?   @db.VarChar(10)
+  policyVersion       String    @map("policy_version") @db.VarChar(40)
+  aiModelRef          String?   @map("ai_model_ref") @db.VarChar(100)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  completedAt         DateTime? @map("completed_at") @db.Timestamptz(6)
+  rawUploadDeletedAt  DateTime? @map("raw_upload_deleted_at") @db.Timestamptz(6)
+
+  user             User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  anonymousSession AnonymousSession?  @relation(fields: [anonymousSessionId], references: [id], onDelete: SetNull)
+  input            AnalysisInput?
+  indicators       AnalysisIndicator[]
+  recommendations  AnalysisRecommendation[]
+  feedback         AnalysisFeedback[]
+
+  @@index([userId, createdAt(sort: Desc)], map: "idx_analyses_user_created")
+  @@index([anonymousSessionId, createdAt(sort: Desc)], map: "idx_analyses_guest_created")
+  @@map("analyses")
+}
+
+model AnalysisInput {
+  analysisId            String  @id @map("analysis_id") @db.Uuid
+  normalizedTextRedacted String? @map("normalized_text_redacted")
+  normalizedUrl          String? @map("normalized_url")
+  objectKeyQuarantine    String? @map("object_key_quarantine")
+  mimeType               String? @map("mime_type") @db.VarChar(100)
+  byteSize               BigInt? @map("byte_size")
+  sha256                 String? @db.Char(64)
+
+  analysis Analysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@map("analysis_inputs")
+}
+
+model AnalysisIndicator {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  analysisId     String   @map("analysis_id") @db.Uuid
+  indicatorCode  String   @map("indicator_code") @db.VarChar(80)
+  severity       String   @db.VarChar(20)
+  valueRedacted  String?  @map("value_redacted")
+  source         String   @db.VarChar(30)
+  metadata       Json     @default("{}")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  analysis Analysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@index([analysisId, severity], map: "idx_analysis_indicators_analysis_severity")
+  @@map("analysis_indicators")
+}
+
+model AnalysisRecommendation {
+  id         String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  analysisId String  @map("analysis_id") @db.Uuid
+  priority   Int
+  actionCode String  @map("action_code") @db.VarChar(80)
+  title      String
+  body       String?
+  playbookId String? @map("playbook_id") @db.Uuid
+
+  analysis Analysis           @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  playbook IncidentPlaybook?  @relation(fields: [playbookId], references: [id], onDelete: SetNull)
+
+  @@map("analysis_recommendations")
+}
+
+model AnalysisFeedback {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  analysisId          String   @map("analysis_id") @db.Uuid
+  userId              String?  @map("user_id") @db.Uuid
+  anonymousSessionId  String?  @map("anonymous_session_id") @db.Uuid
+  rating              String   @db.VarChar(20)
+  comment             String?
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  analysis         Analysis          @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  user             User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  anonymousSession AnonymousSession? @relation(fields: [anonymousSessionId], references: [id], onDelete: SetNull)
+
+  @@map("analysis_feedback")
+}
+
+// ---------------------------------------------------------------------------
+// CyberBuddy (chat + knowledge/RAG)
+// ---------------------------------------------------------------------------
+
+model Conversation {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId              String?   @map("user_id") @db.Uuid
+  anonymousSessionId  String?   @map("anonymous_session_id") @db.Uuid
+  locale              String    @db.VarChar(10)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt           DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  user             User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  anonymousSession AnonymousSession? @relation(fields: [anonymousSessionId], references: [id], onDelete: SetNull)
+  messages         ChatMessage[]
+
+  @@map("conversations")
+}
+
+model ChatMessage {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  conversationId   String    @map("conversation_id") @db.Uuid
+  role             String    @db.VarChar(20)
+  contentRedacted  String    @map("content_redacted")
+  intentCode       String?   @map("intent_code") @db.VarChar(80)
+  safetyRoute      String?   @map("safety_route") @db.VarChar(80)
+  modelRef         String?   @map("model_ref") @db.VarChar(100)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt        DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  conversation Conversation             @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sources      ChatMessageSource[]
+
+  @@index([conversationId, createdAt], map: "idx_chat_messages_conversation_created")
+  @@map("chat_messages")
+}
+
+model KnowledgeSource {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title          String
+  sourceType     String    @map("source_type") @db.VarChar(40)
+  canonicalUrl   String?   @map("canonical_url")
+  owner          String
+  publisher      String?
+  locale         String    @db.VarChar(10)
+  status         String    @db.VarChar(20)
+  effectiveDate  DateTime? @map("effective_date") @db.Date
+  reviewDueAt    DateTime? @map("review_due_at") @db.Timestamptz(6)
+  contentHash    String?   @map("content_hash") @db.Char(64)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  chunks KnowledgeChunk[]
+
+  @@map("knowledge_sources")
+}
+
+model KnowledgeChunk {
+  id          String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourceId    String  @map("source_id") @db.Uuid
+  chunkIndex  Int     @map("chunk_index")
+  text        String
+  embedding   Unsupported("vector(1536)")?
+  metadata    Json    @default("{}")
+  published   Boolean @default(false)
+
+  source  KnowledgeSource     @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  usedBy  ChatMessageSource[]
+
+  @@unique([sourceId, chunkIndex])
+  @@index([sourceId], map: "idx_knowledge_chunks_source")
+  @@map("knowledge_chunks")
+}
+
+model ChatMessageSource {
+  chatMessageId    String @map("chat_message_id") @db.Uuid
+  knowledgeChunkId String @map("knowledge_chunk_id") @db.Uuid
+  rank             Int
+
+  chatMessage    ChatMessage    @relation(fields: [chatMessageId], references: [id], onDelete: Cascade)
+  knowledgeChunk KnowledgeChunk @relation(fields: [knowledgeChunkId], references: [id], onDelete: Cascade)
+
+  @@id([chatMessageId, knowledgeChunkId])
+  @@map("chat_message_sources")
+}
+
+// ---------------------------------------------------------------------------
+// Content / learning
+// ---------------------------------------------------------------------------
+
+model ContentItem {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  type       String   @db.VarChar(40)
+  slug       String   @unique @db.VarChar(160)
+  topic      String?  @db.VarChar(80)
+  status     String   @default("DRAFT") @db.VarChar(20)
+  audience   String?  @db.VarChar(80)
+  ageBand    String?  @map("age_band") @db.VarChar(20)
+  owner      String
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  versions        ContentVersion[]
+  quizzes         Quiz[]
+  lessonProgress  UserLessonProgress[]
+
+  @@index([status, type, topic], map: "idx_content_status_type_topic")
+  @@map("content_items")
+}
+
+model ContentVersion {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  contentItemId  String    @map("content_item_id") @db.Uuid
+  version        Int
+  contentJson    Json      @map("content_json")
+  createdBy      String?   @map("created_by") @db.Uuid
+  approvedBy     String?   @map("approved_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  publishedAt    DateTime? @map("published_at") @db.Timestamptz(6)
+
+  contentItem  ContentItem          @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+  translations ContentTranslation[]
+
+  @@unique([contentItemId, version])
+  @@map("content_versions")
+}
+
+model ContentTranslation {
+  id                    String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  contentVersionId      String @map("content_version_id") @db.Uuid
+  locale                String @db.VarChar(10)
+  translatedContentJson Json   @map("translated_content_json")
+  translationStatus     String @map("translation_status") @db.VarChar(20)
+  reviewedBy            String? @map("reviewed_by") @db.Uuid
+
+  contentVersion ContentVersion @relation(fields: [contentVersionId], references: [id], onDelete: Cascade)
+
+  @@unique([contentVersionId, locale])
+  @@map("content_translations")
+}
+
+// ---------------------------------------------------------------------------
+// Incident playbooks / reporting routes
+// ---------------------------------------------------------------------------
+
+model IncidentPlaybook {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code       String   @unique @db.VarChar(80)
+  category   String   @db.VarChar(80)
+  status     String   @default("DRAFT") @db.VarChar(20)
+  owner      String
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  versions        IncidentPlaybookVersion[]
+  recommendations AnalysisRecommendation[]
+
+  @@map("incident_playbooks")
+}
+
+model IncidentPlaybookVersion {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  playbookId   String    @map("playbook_id") @db.Uuid
+  version      Int
+  logicJson    Json      @map("logic_json")
+  approvedBy   String?   @map("approved_by") @db.Uuid
+  publishedAt  DateTime? @map("published_at") @db.Timestamptz(6)
+
+  playbook IncidentPlaybook @relation(fields: [playbookId], references: [id], onDelete: Cascade)
+  steps    IncidentStep[]
+
+  @@unique([playbookId, version])
+  @@map("incident_playbook_versions")
+}
+
+model ReportingRoute {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  category      String   @db.VarChar(80)
+  organization  String
+  countryCode   String?  @map("country_code") @db.Char(2)
+  channelType   String   @map("channel_type") @db.VarChar(30)
+  destination   String
+  verifiedAt    DateTime @map("verified_at") @db.Timestamptz(6)
+  reviewDueAt   DateTime @map("review_due_at") @db.Timestamptz(6)
+  status        String   @db.VarChar(20)
+  owner         String
+
+  steps        IncidentStep[]
+  translations ReportingRouteTranslation[]
+
+  @@index([status, category, countryCode], map: "idx_reporting_routes_lookup")
+  @@map("reporting_routes")
+}
+
+model IncidentStep {
+  id                   String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  playbookVersionId    String  @map("playbook_version_id") @db.Uuid
+  stepCode             String  @map("step_code") @db.VarChar(80)
+  stepType             String  @map("step_type") @db.VarChar(40)
+  priority             Int
+  contentJson          Json    @map("content_json")
+  nextRuleJson         Json?   @map("next_rule_json")
+  reportingRouteId     String? @map("reporting_route_id") @db.Uuid
+
+  playbookVersion IncidentPlaybookVersion @relation(fields: [playbookVersionId], references: [id], onDelete: Cascade)
+  reportingRoute  ReportingRoute?         @relation(fields: [reportingRouteId], references: [id], onDelete: SetNull)
+
+  @@map("incident_steps")
+}
+
+model ReportingRouteTranslation {
+  id                String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reportingRouteId  String @map("reporting_route_id") @db.Uuid
+  locale            String @db.VarChar(10)
+  title             String
+  description       String?
+  instructions      String?
+
+  reportingRoute ReportingRoute @relation(fields: [reportingRouteId], references: [id], onDelete: Cascade)
+
+  @@unique([reportingRouteId, locale])
+  @@map("reporting_route_translations")
+}
+
+// ---------------------------------------------------------------------------
+// Learning / quizzes / challenges
+// ---------------------------------------------------------------------------
+
+model Quiz {
+  id            String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  contentItemId String? @map("content_item_id") @db.Uuid
+  version       Int
+  passingScore  Decimal? @map("passing_score") @db.Decimal(5, 2)
+  status        String  @db.VarChar(20)
+
+  contentItem ContentItem?    @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+  questions   QuizQuestion[]
+  attempts    QuizAttempt[]
+
+  @@map("quizzes")
+}
+
+model QuizQuestion {
+  id              String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  quizId          String @map("quiz_id") @db.Uuid
+  questionVersion Int    @map("question_version")
+  type            String @db.VarChar(30)
+  promptJson      Json   @map("prompt_json")
+  answerJson      Json   @map("answer_json")
+  explanationJson Json?  @map("explanation_json")
+
+  quiz Quiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@map("quiz_questions")
+}
+
+model QuizAttempt {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId             String?   @map("user_id") @db.Uuid
+  anonymousSessionId String?   @map("anonymous_session_id") @db.Uuid
+  quizId             String    @map("quiz_id") @db.Uuid
+  quizVersion        Int       @map("quiz_version")
+  score              Decimal?  @db.Decimal(5, 2)
+  startedAt          DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  completedAt        DateTime? @map("completed_at") @db.Timestamptz(6)
+
+  user             User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  anonymousSession AnonymousSession? @relation(fields: [anonymousSessionId], references: [id], onDelete: SetNull)
+  quiz             Quiz              @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@map("quiz_attempts")
+}
+
+model Challenge {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code           String    @unique @db.VarChar(80)
+  startAt        DateTime? @map("start_at") @db.Timestamptz(6)
+  endAt          DateTime? @map("end_at") @db.Timestamptz(6)
+  visibility     String    @default("PUBLIC") @db.VarChar(30)
+  institutionId  String?   @map("institution_id") @db.Uuid
+  status         String    @db.VarChar(20)
+
+  tasks    ChallengeTask[]
+  progress UserChallengeProgress[]
+
+  @@map("challenges")
+}
+
+model ChallengeTask {
+  id           String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  challengeId  String @map("challenge_id") @db.Uuid
+  taskType     String @map("task_type") @db.VarChar(40)
+  targetId     String? @map("target_id") @db.Uuid
+  points       Int    @default(0)
+
+  challenge Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+
+  @@map("challenge_tasks")
+}
+
+model UserChallengeProgress {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  challengeId  String    @map("challenge_id") @db.Uuid
+  points       Int       @default(0)
+  completedAt  DateTime? @map("completed_at") @db.Timestamptz(6)
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challenge Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, challengeId])
+  @@map("user_challenge_progress")
+}
+
+model UserLessonProgress {
+  userId            String    @map("user_id") @db.Uuid
+  contentItemId     String    @map("content_item_id") @db.Uuid
+  version           Int
+  progressPercent   Int       @default(0) @map("progress_percent")
+  completedAt       DateTime? @map("completed_at") @db.Timestamptz(6)
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contentItem ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+
+  @@id([userId, contentItemId])
+  @@map("user_lesson_progress")
+}
+
+// ---------------------------------------------------------------------------
+// Alerts / notifications / audit
+// ---------------------------------------------------------------------------
+
+model Alert {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  category     String   @db.VarChar(80)
+  severity     String   @db.VarChar(20)
+  status       String   @db.VarChar(20)
+  startsAt     DateTime? @map("starts_at") @db.Timestamptz(6)
+  endsAt       DateTime? @map("ends_at") @db.Timestamptz(6)
+  audienceJson Json     @default("{}") @map("audience_json")
+  createdBy    String?  @map("created_by") @db.Uuid
+  approvedBy   String?  @map("approved_by") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  translations AlertTranslation[]
+
+  @@index([status, startsAt, endsAt], map: "idx_alerts_window")
+  @@map("alerts")
+}
+
+model AlertTranslation {
+  id          String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  alertId     String @map("alert_id") @db.Uuid
+  locale      String @db.VarChar(10)
+  title       String
+  summary     String?
+  body        String
+  actionsJson Json   @default("[]") @map("actions_json")
+
+  alert Alert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+
+  @@unique([alertId, locale])
+  @@map("alert_translations")
+}
+
+model NotificationPreferences {
+  userId             String   @id @map("user_id") @db.Uuid
+  cyberAlerts        Boolean  @default(false) @map("cyber_alerts")
+  learningReminders  Boolean  @default(false) @map("learning_reminders")
+  challengeUpdates   Boolean  @default(false) @map("challenge_updates")
+  frequency          String   @default("NORMAL") @db.VarChar(20)
+  quietHoursJson     Json     @default("{}") @map("quiet_hours_json")
+  updatedAt          DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+model NotificationDelivery {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  deviceId          String    @map("device_id") @db.Uuid
+  notificationType  String    @map("notification_type") @db.VarChar(40)
+  referenceId       String?   @map("reference_id") @db.Uuid
+  status            String    @db.VarChar(20)
+  providerMessageId String?   @map("provider_message_id")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  sentAt            DateTime? @map("sent_at") @db.Timestamptz(6)
+
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@map("notification_deliveries")
+}
+
+model AuditLog {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorAdminId    String?  @map("actor_admin_id") @db.Uuid
+  action          String   @db.VarChar(80)
+  entityType      String   @map("entity_type") @db.VarChar(80)
+  entityId        String?  @map("entity_id") @db.Uuid
+  beforeJson      Json?    @map("before_json")
+  afterJson       Json?    @map("after_json")
+  ipHash          String?  @map("ip_hash")
+  userAgentClass  String?  @map("user_agent_class") @db.VarChar(80)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([entityType, entityId, createdAt(sort: Desc)], map: "idx_audit_entity")
+  @@map("audit_logs")
+}
